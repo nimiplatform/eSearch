@@ -1,0 +1,58 @@
+schema_version: 2
+app_id: io.github.nimiplatform.esearch
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+locales:
+  en:
+    display_name: eSearch
+    summary: Capture, annotate, OCR, and translate screenshots and text in a fast local-first workbench.
+  zh:
+    display_name: eSearch · 识屏搜索
+    summary: 集截图捕获、画布标注、OCR 识字与 AI 翻译解释于一体的本地优先识屏工作台。
+surface_tone: auto
+access_mode: guest-preview
+public_slug: esearch
+routing_mode: spa
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: translator
+    capability_contract: text.generate
+    label: AI Translator & Assistant
+    description: Translate extracted or selected text, clean up OCR output, explain code or UI screenshots, and summarize captured passages.
+    required: true
+  - slot_id: ocr
+    capability_contract: document.ocr
+    label: Document OCR
+    description: Optional high-accuracy OCR extraction with word bounding boxes for captured or pasted images.
+    required: false
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4426
+  web:
+    command: pnpm run dev:web
+    local_port: 4426
+metadata:
+  icon: assets/icon.png
+  homepage_url: https://github.com/nimiplatform/eSearch
+  support_url: https://github.com/nimiplatform/eSearch/issues

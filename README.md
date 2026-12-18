@@ -1,5 +1,11 @@
 # eSearch
 
+> **Nimi App Adaptation (`nimi` branch)**
+> - **Upstream**: [xushengfeng/eSearch](https://github.com/xushengfeng/eSearch) (`GPL-3.0`), baseline commit `149e5f284fa5fe3b2dbfd05866806f4ff7afb61e`
+> - **App ID / Slug / Carriers**: `io.github.nimiplatform.esearch` · `esearch` · `managed-web`, `web` (`access_mode: guest-preview`, dev port `4426`)
+> - **Carrier Rationale**: Upstream Electron windows rely on `nodeIntegration: true, contextIsolation: false` across renderer modules and bundle heavy native binaries (`onnxruntime-node`, `uiohook-napi`, `node-screenshots`, `canvas`). Adapting eSearch as a `managed-web` + `web` workbench (`index.html`, `src/workbench/`, `vite.config.ts`) preserves upstream sources and license while delivering instant cold-start capture/upload/paste, Fabric v7 annotation & framing export, text editing with regex find/replace, local clippings, Nimi AI Translator & Assistant (`translator` / `text.generate`), and optional Nimi Document OCR (`ocr` / `document.ocr`) with zero native rebuilds.
+> - **Verify**: `pnpm run test:app` · `pnpm run build` · `pnpm run build:web` · `pnpm exec nimi-app check`
+
 (中文 | [English](README_en.md))
 
 ![LOGO](https://esearch-app.netlify.app/readme/title_photo.svg)
