@@ -77,5 +77,6 @@ safety_profile:
   high_impact_decision_uses: []
 metadata:
   icon: assets/icon.png
+  release_notes: RELEASE_NOTES.md
   homepage_url: https://github.com/nimiplatform/eSearch
   support_url: https://github.com/nimiplatform/eSearch/issues
