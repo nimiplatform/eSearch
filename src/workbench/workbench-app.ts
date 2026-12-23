@@ -811,6 +811,11 @@ export function mountWorkbench(
     // ================= CANVAS CONTROLLER =================
     const canvas = new ESearchCanvasEditor(stageEl, {
         onStateChange: (snapshot) => {
+            stageEl.dataset.hasImage = String(snapshot.hasImage);
+            stageEl.dataset.annotationCount = String(snapshot.annotationCount);
+            stageEl.dataset.imageSize = snapshot.hasImage
+                ? `${snapshot.width}x${snapshot.height}`
+                : "";
             emptyStage.classList.toggle("is-hidden", snapshot.hasImage);
             includeImageCheckbox.disabled = !snapshot.hasImage;
             if (!snapshot.hasImage) {
@@ -1070,13 +1075,26 @@ export function mountWorkbench(
             canvas.loadSyntheticCanvas(frame);
             setStatus(ocrStatusEl, "", false);
         } catch (err) {
+            const name =
+                err && typeof err === "object" && "name" in err
+                    ? String((err as { name?: unknown }).name ?? "")
+                    : "";
+            const message = err instanceof Error ? err.message : String(err);
             if (
-                err instanceof Error &&
-                err.message === "SCREEN_CAPTURE_UNSUPPORTED"
+                message === "SCREEN_CAPTURE_UNSUPPORTED" ||
+                name === "NotSupportedError"
             ) {
-                setStatus(ocrStatusEl, tr("capture.screenUnsupported"), true);
+                setStatus(ocrStatusEl, tr("capture.screenUnsupported"), false);
+                return;
             }
-            // User cancelling browser screen picker needs no noisy error banner.
+            if (name === "NotAllowedError" || name === "SecurityError") {
+                setStatus(ocrStatusEl, tr("capture.screenDenied"), false);
+                return;
+            }
+            if (name === "AbortError") {
+                return;
+            }
+            setStatus(ocrStatusEl, tr("capture.screenUnsupported"), false);
         }
     }
 
@@ -1248,6 +1266,13 @@ export function mountWorkbench(
                 return;
             }
             if (result.status === "failed") {
+                if (result.partialText) {
+                    if (backTranslate) {
+                        renderAiOutput(lastAiText, result.partialText);
+                    } else {
+                        renderAiOutput(result.partialText);
+                    }
+                }
                 setStatus(aiStatusEl, result.message, true);
                 return;
             }

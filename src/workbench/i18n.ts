@@ -32,8 +32,14 @@ const extraStrings: Record<string, { en: string; "zh-HANS": string }> = {
             "点击屏幕捕获、按 Ctrl+V 粘贴图片、拖入文件，或加载示例截图。",
     },
     "capture.screenUnsupported": {
-        en: "Screen capture is unavailable in this environment. Paste or open an image instead.",
-        "zh-HANS": "当前环境不支持屏幕捕获，请改用粘贴或打开图片。",
+        en: "Screen capture is unavailable in this environment. Open an image file, paste (Ctrl+V), or drag & drop instead.",
+        "zh-HANS":
+            "当前环境不支持屏幕捕获，请改用打开图片、粘贴（Ctrl+V）或拖入文件。",
+    },
+    "capture.screenDenied": {
+        en: "Screen capture permission was denied or unavailable. Use Open Image, Paste (Ctrl+V), or drag & drop instead.",
+        "zh-HANS":
+            "屏幕捕获权限被拒绝或当前宿主未开启，请改用打开图片、粘贴（Ctrl+V）或拖入文件。",
     },
     "capture.pasteEmpty": {
         en: "No image found in clipboard. Copy an image or press Ctrl+V directly.",

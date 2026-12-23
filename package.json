@@ -18,7 +18,7 @@
     "dev:web": "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4426 --strictPort",
     "build": "vite build",
     "build:web": "vite build --mode web",
-    "build:web-release": "vite build --mode web-release",
+    "build:web:release": "vite build --mode web-release",
     "check": "nimi-app check",
     "sync": "nimi-app sync",
     "pack": "nimi-app pack",
@@ -44,8 +44,8 @@
     "picture_match": "^0.2.0",
     "remarkable": "^2.0.1",
     "xtranslator": "^1.6.0",
-    "@nimiplatform/sdk": "^0.26.0",
-    "@nimiplatform/app-shell": "^0.26.0"
+    "@nimiplatform/sdk": "^0.27.1",
+    "@nimiplatform/app-shell": "^0.28.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",
@@ -58,7 +58,7 @@
     "typescript": "^5.8.3",
     "vite": "^8.4.2",
     "vitest": "^4.1.12",
-    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/app-tools": "^0.18.1",
     "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "private": true

@@ -1,6 +1,7 @@
 import {
     NIMI_CONNECTION_REQUIRED_REASON_CODE,
     type NimiAppScope,
+    type NimiAppSessionSnapshot,
     type NimiRequireRuntimeOptions,
     type NimiRequireRuntimeResult,
     type NimiShellElement,
@@ -17,15 +18,58 @@ import {
     formatDocumentOcrText,
 } from "../nimi-ai";
 
-function createFakeShellElement(): EventTarget & {
-    dispatchCustom(name: string, detail: unknown): void;
+function makeSnapshot(options: {
+    identityStatus?: "checking" | "signed-out" | "unavailable" | "signed-in";
+    viewKey?: string | null;
+    scope?: NimiAppScope | null;
+    revoked?: boolean;
+}): NimiAppSessionSnapshot {
+    const identityStatus = options.identityStatus ?? "signed-out";
+    const viewKey = options.viewKey ?? null;
+    const scope = options.scope ?? null;
+    const revoked = options.revoked ?? false;
+    return {
+        identity:
+            identityStatus === "signed-in"
+                ? {
+                      status: "signed-in",
+                      user: {
+                          displayName: "Tester",
+                          accountId: viewKey ?? "acct-1",
+                      },
+                      viewKey: viewKey ?? "view-1",
+                      signal: new AbortController().signal,
+                  }
+                : { status: identityStatus },
+        runtime: scope
+            ? { status: "connected", scope }
+            : { status: "disconnected" },
+        busy: "none",
+        issue: null,
+        pendingRevocation: false,
+        revoked,
+        view: viewKey ? { viewKey, scope } : null,
+        webView: viewKey ? { viewKey, scope } : null,
+    };
+}
+
+function createFakeShellElement(initialSnapshot?: NimiAppSessionSnapshot): EventTarget & {
+    snapshot?: NimiAppSessionSnapshot;
+    dispatchSnapshot(snapshot: NimiAppSessionSnapshot): void;
 } {
     const target = new EventTarget();
-    return Object.assign(target, {
-        dispatchCustom(name: string, detail: unknown) {
-            target.dispatchEvent(new CustomEvent(name, { detail }));
+    const shell = Object.assign(target, {
+        snapshot: initialSnapshot,
+        dispatchSnapshot(snapshot: NimiAppSessionSnapshot) {
+            shell.snapshot = snapshot;
+            target.dispatchEvent(
+                new CustomEvent("nimi:state-change", {
+                    detail: { snapshot },
+                }),
+            );
         },
     });
+    return shell;
 }
 
 function createFakeScope(options?: {
@@ -389,9 +433,44 @@ describe("ESearchNimiBridge", () => {
         expect(fake.cancelStream).toHaveBeenCalled();
     });
 
-    it("runs document.ocr job, caches uploaded artifact, and preserves cache across transient disconnects", async () => {
+    it("fails explicitly instead of marking truncated streams as completed", async () => {
+        const fake = createFakeScope({
+            textEvents: [
+                {
+                    type: "delta",
+                    sequence: "1",
+                    traceId: "t-trunc",
+                    itemIndex: 0,
+                    text: "Partial translation",
+                },
+            ],
+        });
+        const bridge = new ESearchNimiBridge({
+            requireRuntime: async () => ({ ok: true, scope: fake.scope }),
+        });
+
+        const result = await bridge.runTextAssist({
+            mode: "translate",
+            text: "Hello",
+            targetLang: "zh-Hans",
+        });
+
+        expect(result).toEqual({
+            status: "failed",
+            message: "Model stream ended before completing a response.",
+            partialText: "Partial translation",
+        });
+    });
+
+    it("runs document.ocr job, caches uploaded artifact, preserves cache on transient disconnect/view-null-unavailable, and invalidates on revocation, sign-out, or account switch", async () => {
         const fake = createFakeScope();
-        const fakeShell = createFakeShellElement();
+        const fakeShell = createFakeShellElement(
+            makeSnapshot({
+                identityStatus: "signed-in",
+                viewKey: "view-account-1",
+                scope: fake.scope,
+            }),
+        );
         const onSessionInvalidated = vi.fn();
 
         const bridge = new ESearchNimiBridge({
@@ -425,19 +504,78 @@ describe("ESearchNimiBridge", () => {
         expect(progressValues.at(-1)).toBe(100);
         expect(bridge.getCachedArtifactCount()).toBe(1);
 
-        // Transient disconnect (retained: true) must NOT wipe session artifact cache or invalidate.
-        fakeShell.dispatchCustom("nimi:scope-change", {
-            scope: null,
-            viewKey: "view-account-1",
-            retained: true,
-            reason: "transient-disconnect",
-        });
+        // Same-view transient disconnect (viewKey stable, scope=null, revoked=false) preserves cache.
+        fakeShell.dispatchSnapshot(
+            makeSnapshot({
+                identityStatus: "signed-in",
+                viewKey: "view-account-1",
+                scope: null,
+                revoked: false,
+            }),
+        );
         expect(onSessionInvalidated).not.toHaveBeenCalled();
         expect(bridge.getCachedArtifactCount()).toBe(1);
 
-        // Genuine revocation clears ephemeral runtime artifact cache and calls invalidation hook.
-        fakeShell.dispatchCustom("nimi:revoked", { reasonCode: "REVOKED" });
+        // snapshot.view === null with identity unavailable must NOT be treated as revocation.
+        fakeShell.dispatchSnapshot(
+            makeSnapshot({
+                identityStatus: "unavailable",
+                viewKey: null,
+                scope: null,
+                revoked: false,
+            }),
+        );
+        expect(onSessionInvalidated).not.toHaveBeenCalled();
+        expect(bridge.getCachedArtifactCount()).toBe(1);
+
+        // Account switch (view-account-1 -> view-account-2) invalidates old cache immediately.
+        fakeShell.dispatchSnapshot(
+            makeSnapshot({
+                identityStatus: "signed-in",
+                viewKey: "view-account-2",
+                scope: null,
+                revoked: false,
+            }),
+        );
         expect(onSessionInvalidated).toHaveBeenCalledTimes(1);
+        expect(bridge.getCachedArtifactCount()).toBe(0);
+
+        // Re-populate cache under view-account-1 and test true sign-out.
+        await bridge.runDocumentOcr({
+            imagePngBytes: new Uint8Array([137, 80, 78, 71]),
+            imageKey: "img-v2",
+            languages: ["en"],
+        });
+        expect(bridge.getCachedArtifactCount()).toBe(1);
+
+        fakeShell.dispatchSnapshot(
+            makeSnapshot({
+                identityStatus: "signed-out",
+                viewKey: null,
+                scope: null,
+                revoked: false,
+            }),
+        );
+        expect(onSessionInvalidated).toHaveBeenCalledTimes(2);
+        expect(bridge.getCachedArtifactCount()).toBe(0);
+
+        // Re-populate cache and test genuine revocation (snapshot.revoked === true).
+        await bridge.runDocumentOcr({
+            imagePngBytes: new Uint8Array([137, 80, 78, 71]),
+            imageKey: "img-v3",
+            languages: ["en"],
+        });
+        expect(bridge.getCachedArtifactCount()).toBe(1);
+
+        fakeShell.dispatchSnapshot(
+            makeSnapshot({
+                identityStatus: "signed-out",
+                viewKey: null,
+                scope: null,
+                revoked: true,
+            }),
+        );
+        expect(onSessionInvalidated).toHaveBeenCalledTimes(3);
         expect(bridge.getCachedArtifactCount()).toBe(0);
 
         detach();

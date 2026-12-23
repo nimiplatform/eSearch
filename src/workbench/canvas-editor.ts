@@ -450,7 +450,7 @@ export class ESearchCanvasEditor {
     toggleFrame(): boolean {
         this.frameEnabled = !this.frameEnabled;
         if (this.sourceCanvas) {
-            this.renderBaseCanvas();
+            this.fitToContainer();
         }
         this.emitState();
         return this.frameEnabled;

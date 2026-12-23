@@ -2,6 +2,7 @@ import {
     getNimiShell,
     isNimiConnectionRequiredResult,
     type NimiAppScope,
+    type NimiAppSessionSnapshot,
     type NimiRequireRuntimeOptions,
     type NimiRequireRuntimeResult,
     type NimiShellElement,
@@ -112,6 +113,7 @@ export class ESearchNimiBridge {
     private readonly waitForShellFn: () => Promise<NimiShellElement>;
     private readonly artifactCache = new Map<string, string>();
     private cachedViewKey: string | null = null;
+    private activeViewKey: string | null = null;
     private readonly activeCancels = new Set<() => void>();
 
     constructor(deps: NimiRuntimeDeps = {}) {
@@ -122,9 +124,10 @@ export class ESearchNimiBridge {
     }
 
     /**
-     * Passively listens for genuine revocation or non-retained sign-out.
-     * Never invokes requireNimiRuntime() on startup, and never wipes user
-     * workspace drafts on transient scope-change disconnects.
+     * Passively tracks App Shell 0.28.0 session snapshots via `snapshot.revoked`
+     * and `snapshot.view?.viewKey`. Never invokes requireNimiRuntime() on startup,
+     * never treats `snapshot.view === null` alone as revocation, and preserves
+     * active work/cache across same-view transient disconnects.
      */
     attachPassiveLifecycle(callbacks?: NimiLifecycleCallbacks): () => void {
         let disposed = false;
@@ -136,45 +139,65 @@ export class ESearchNimiBridge {
             callbacks?.onSessionInvalidated();
         };
 
-        const onRevoked = () => {
-            clearSessionCacheAndAbort();
-        };
+        const applySnapshot = (snapshot: NimiAppSessionSnapshot) => {
+            const nextViewKey = snapshot.view?.viewKey ?? null;
 
-        const onDisconnected = (event: Event) => {
-            const detail = (
-                event as CustomEvent<{ manual?: boolean; retained?: boolean }>
-            ).detail;
-            // Only clear private runtime artifact cache on non-retained sign-out/disconnect.
-            if (detail?.retained === false) {
+            if (snapshot.revoked) {
+                this.activeViewKey = null;
                 clearSessionCacheAndAbort();
+                return;
+            }
+
+            if (
+                this.activeViewKey !== null &&
+                nextViewKey !== this.activeViewKey
+            ) {
+                if (nextViewKey !== null) {
+                    // Account or view switch (A -> B): stop old work and isolate cache.
+                    this.activeViewKey = nextViewKey;
+                    clearSessionCacheAndAbort();
+                    return;
+                }
+                // `snapshot.view === null` is NOT revocation by itself.
+                // Only invalidate when transitioning to an explicit signed-out state.
+                if (snapshot.identity.status === "signed-out") {
+                    this.activeViewKey = null;
+                    clearSessionCacheAndAbort();
+                }
+                return;
+            }
+
+            if (this.activeViewKey === null && nextViewKey !== null) {
+                this.activeViewKey = nextViewKey;
             }
         };
 
-        const onScopeChange = (event: Event) => {
-            const detail = (
-                event as CustomEvent<{
-                    scope?: NimiAppScope | null;
-                    viewKey?: string | null;
-                    retained?: boolean;
-                    reason?: string;
-                }>
-            ).detail;
-            if (
-                detail?.retained === false &&
-                (detail.reason === "revoked" ||
-                    detail.reason === "signed-out" ||
-                    detail.reason === "session-changed")
-            ) {
-                clearSessionCacheAndAbort();
+        const onStateChange = (event: Event) => {
+            const snapshot = (
+                event as CustomEvent<{ snapshot?: NimiAppSessionSnapshot }>
+            ).detail?.snapshot;
+            if (snapshot) {
+                applySnapshot(snapshot);
+            }
+        };
+
+        const onReady = (event: Event) => {
+            const snapshot =
+                (event as CustomEvent<{ snapshot?: NimiAppSessionSnapshot }>)
+                    .detail?.snapshot ?? boundShell?.snapshot;
+            if (snapshot) {
+                applySnapshot(snapshot);
             }
         };
 
         const bind = (shell: NimiShellElement) => {
             if (disposed || boundShell === shell) return;
             boundShell = shell;
-            shell.addEventListener("nimi:revoked", onRevoked);
-            shell.addEventListener("nimi:disconnected", onDisconnected);
-            shell.addEventListener("nimi:scope-change", onScopeChange);
+            shell.addEventListener("nimi:state-change", onStateChange);
+            shell.addEventListener("nimi:ready", onReady);
+            if (shell.snapshot) {
+                applySnapshot(shell.snapshot);
+            }
         };
 
         const existing = this.getShellFn();
@@ -191,15 +214,11 @@ export class ESearchNimiBridge {
         return () => {
             disposed = true;
             if (boundShell) {
-                boundShell.removeEventListener("nimi:revoked", onRevoked);
                 boundShell.removeEventListener(
-                    "nimi:disconnected",
-                    onDisconnected,
+                    "nimi:state-change",
+                    onStateChange,
                 );
-                boundShell.removeEventListener(
-                    "nimi:scope-change",
-                    onScopeChange,
-                );
+                boundShell.removeEventListener("nimi:ready", onReady);
                 boundShell = null;
             }
         };
@@ -237,6 +256,7 @@ export class ESearchNimiBridge {
         }
 
         const scope = guard.scope;
+        this.syncActiveViewKey(scope.viewKey);
         if (scope.signal.aborted || input.signal?.aborted) {
             return { status: "cancelled", partialText: "" };
         }
@@ -329,7 +349,7 @@ export class ESearchNimiBridge {
                     partialText: accumulated,
                 };
             }
-            if (terminalReason === "completed" || accumulated.length > 0) {
+            if (terminalReason === "completed") {
                 return { status: "completed", text: accumulated };
             }
             return {
@@ -364,6 +384,7 @@ export class ESearchNimiBridge {
         }
 
         const scope = guard.scope;
+        this.syncActiveViewKey(scope.viewKey);
         if (scope.signal.aborted || input.signal?.aborted) {
             return { status: "cancelled" };
         }
@@ -521,6 +542,14 @@ export class ESearchNimiBridge {
         }
     }
 
+    private syncActiveViewKey(viewKey: string): void {
+        if (this.activeViewKey !== null && this.activeViewKey !== viewKey) {
+            this.artifactCache.clear();
+            this.cachedViewKey = null;
+        }
+        this.activeViewKey = viewKey;
+    }
+
     private async ensureImageArtifact(
         scope: NimiAppScope,
         bytes: Uint8Array,
@@ -531,6 +560,7 @@ export class ESearchNimiBridge {
             this.artifactCache.clear();
             this.cachedViewKey = scope.viewKey;
         }
+        this.activeViewKey = scope.viewKey;
         const existing = this.artifactCache.get(imageKey);
         if (existing) return existing;
 

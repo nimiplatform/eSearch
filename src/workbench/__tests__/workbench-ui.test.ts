@@ -162,28 +162,93 @@ describe("eSearch Workbench UI", () => {
         )!;
         expect(statusEl.textContent).toBe("");
 
-        // Transient disconnect must preserve user editor text
+        // Transient disconnect (same viewKey, scope=null, revoked=false) must preserve user editor text
         shellEl.dispatchEvent(
-            new CustomEvent("nimi:scope-change", {
+            new CustomEvent("nimi:state-change", {
                 detail: {
-                    scope: null,
-                    viewKey: "v1",
-                    retained: true,
-                    reason: "transient-disconnect",
+                    snapshot: {
+                        identity: {
+                            status: "signed-in",
+                            user: { displayName: "User", accountId: "u1" },
+                            viewKey: "v1",
+                            signal: new AbortController().signal,
+                        },
+                        runtime: { status: "disconnected" },
+                        busy: "none",
+                        issue: null,
+                        pendingRevocation: false,
+                        revoked: false,
+                        view: { viewKey: "v1", scope: null },
+                        webView: { viewKey: "v1", scope: null },
+                    },
                 },
             }),
         );
         expect(textarea.value).toBe("Captured screenshot note");
 
-        // Even revocation preserves user's local App-owned editor text
+        // Even revocation (snapshot.revoked === true) preserves user's local App-owned editor text
         shellEl.dispatchEvent(
-            new CustomEvent("nimi:revoked", {
-                detail: { reasonCode: "REVOKED" },
+            new CustomEvent("nimi:state-change", {
+                detail: {
+                    snapshot: {
+                        identity: { status: "signed-out" },
+                        runtime: { status: "disconnected", reason: "signed-out" },
+                        busy: "none",
+                        issue: null,
+                        pendingRevocation: false,
+                        revoked: true,
+                        view: null,
+                        webView: null,
+                    },
+                },
             }),
         );
         expect(textarea.value).toBe("Captured screenshot note");
 
         mounted.dispose();
+    });
+
+    it("guides the user to Open Image or Paste when screen capture permission is denied or unsupported", async () => {
+        const origMediaDevices = navigator.mediaDevices;
+        Object.defineProperty(navigator, "mediaDevices", {
+            configurable: true,
+            value: {
+                getDisplayMedia: vi.fn(async () => {
+                    throw new DOMException("Not allowed", "NotAllowedError");
+                }),
+            },
+        });
+
+        try {
+            const root = document.getElementById("app")!;
+            const shellEl = document.querySelector(
+                "nimi-shell",
+            ) as NimiShellElement;
+            const mounted = mountWorkbench(root, {
+                nimiDeps: {
+                    requireRuntime: vi.fn(),
+                    getShell: () => shellEl,
+                },
+                storage: createMemoryStorage(),
+            });
+
+            root.querySelector<HTMLButtonElement>(
+                '[data-testid="esearch-capture-screen"]',
+            )!.click();
+
+            const statusEl = root.querySelector<HTMLElement>(
+                '[data-testid="esearch-ocr-status"]',
+            )!;
+            await vi.waitFor(() => {
+                expect(statusEl.textContent).toMatch(/Open Image|Paste/iu);
+            });
+            mounted.dispose();
+        } finally {
+            Object.defineProperty(navigator, "mediaDevices", {
+                configurable: true,
+                value: origMediaDevices,
+            });
+        }
     });
 
     it("streams translation into output, allows cancelling mid-stream, and saves local clipping", async () => {
