@@ -28,5 +28,5 @@ eSearch is a local-first screenshot capture, canvas annotation, OCR, and AI tran
 ## Help & source
 
 - Repository: https://github.com/nimiplatform/eSearch
-- Issues & feedback: https://github.com/nimiplatform/eSearch/issues
+- Issues & feedback: [Nimi Issues](https://github.com/nimiplatform/nimi/issues)
 - Upstream project (GPL-3.0): https://github.com/xushengfeng/eSearch

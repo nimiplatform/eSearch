@@ -28,5 +28,5 @@ eSearch 是一款本地优先的截图捕获、画布标注、OCR 识字与 AI �
 ## 帮助与源码
 
 - 适配仓库：https://github.com/nimiplatform/eSearch
-- 问题反馈：https://github.com/nimiplatform/eSearch/issues
+- 问题反馈：[Nimi Issues](https://github.com/nimiplatform/nimi/issues)
 - 上游项目（GPL-3.0）：https://github.com/xushengfeng/eSearch
